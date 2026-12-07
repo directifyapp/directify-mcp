@@ -94,7 +94,7 @@ export const SERVER_INSTRUCTIONS = [
   'Multi-language: a directory has a default language (the language records\' own fields are written in) and may have extra languages. Before reading or writing content of a multilingual directory, call list_languages to get its language codes.',
   'To read content in a language, pass `locale` to list/get tools. Responses of multilingual directories include a `translations` object per record ({"es": {"name": "…"}}); listings also include `source_locale` (null = the default language).',
   'To write translations, pass `translations` (keyed by language code) to create/update tools; never use the record\'s own language as a key. A listing written in a non-default language takes `source_locale`.',
-  'Design: get_theme reads everything the Theme Editor controls plus the valid options for the directory\'s template; update_theme changes any part of it and is live at once; preview_theme screenshots a page so you can check the result. Always call get_theme before update_theme.',
+  'Design: get_theme reads everything the Theme Editor controls plus the valid options for the directory\'s template; update_theme changes any part of it, including the menu and page layout, and is live at once; preview_theme screenshots a page so you can check the result. Always call get_theme before update_theme.',
 ].join('\n\n');
 
 // ─── Directories ───
@@ -1214,7 +1214,7 @@ const COLOR_MAP = { type: 'object', additionalProperties: { type: ['string', 'nu
 export const getTheme = {
   name: 'get_theme',
   description:
-    "Read a directory's theme: everything the Theme Editor controls (template, base theme, brand colors, fonts, dark mode, hero text/media/colors, buttons, homepage sections, footer, brand images, per-template settings, editable labels, submitter panel, custom CSS vars) plus `options` listing the valid values for this directory's template (templates, themes, fonts, palettes, section keys, template_settings, labels, CSS vars, languages). Call this before update_theme so you only send valid keys and values. `public_url` is the live site. Multilingual directories include `translations`.",
+    "Read a directory's theme: everything the Theme Editor controls (template, base theme, brand colors, fonts, dark mode, hero text/media/colors, buttons, homepage sections, the menu and page layout in `regions`, footer, brand images, per-template settings, editable labels, submitter panel, custom CSS vars) plus `options` listing the valid values for this directory's template (templates, themes, fonts, palettes, section keys and the style keys each section takes, section_styles, regions with their blocks, template_settings, labels, CSS vars, languages). Call this before update_theme so you only send valid keys and values. `public_url` is the live site. Multilingual directories include `translations`.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -1232,7 +1232,7 @@ export const getTheme = {
 export const updateTheme = {
   name: 'update_theme',
   description:
-    "Change a directory's theme — a partial update: send only the groups and keys to change; everything else keeps its value. Goes through the same save path as the Theme Editor's Save button and is live at once. Call get_theme first for the current values and the valid options. Switching `template` applies that template's preset brand colors (when it has one) and validates the rest of the request against the new template. `palette` sets all three brand colors at once; `brand` sets them individually (null clears one; -content text colors are derived). `custom_css_vars` merges DaisyUI vars (null removes one). Brand images are set from URLs in `media` (downloaded and stored; null removes). `template_settings` keys must be ones options.template_settings lists for the template. `translations` writes an extra language's hero texts, homepage content and labels. Returns the theme document after the change; use preview_theme to look at it.",
+    "Change a directory's theme — a partial update: send only the groups and keys to change; everything else keeps its value. Goes through the same save path as the Theme Editor's Save button and is live at once. Call get_theme first for the current values and the valid options. Switching `template` applies that template's preset brand colors (when it has one) and validates the rest of the request against the new template. `palette` sets all three brand colors at once; `brand` sets them individually (null clears one; -content text colors are derived). `custom_css_vars` merges DaisyUI vars (null removes one). Brand images are set from URLs in `media` (downloaded and stored; null removes). `template_settings` keys must be ones options.template_settings lists for the template. `regions` reorders or hides the menu links, footer columns and listing page parts and adds your own menu links: send a region's full list of rows in the wanted order, with keys from options.regions. `homepage.sections` rows also take `background`, `spacing` and `title_align` where options.sections[].style lists them (values in options.section_styles). `translations` writes an extra language's hero texts, homepage content and labels. Returns the theme document after the change; use preview_theme to look at it.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -1284,9 +1284,50 @@ export const updateTheme = {
           category_count: { type: 'integer', description: '4, 8, 12 or 16' },
           map: { type: 'boolean' },
           map_placement: { type: 'string', enum: ['above_listings', 'below_listings'] },
-          sections: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['key'] }, description: 'Ordered homepage sections (keys from options.sections)' },
+          sections: {
+            type: 'array',
+            description: 'Ordered homepage sections (keys from options.sections). A row may also set the style keys options.sections[].style lists for that section (values in options.section_styles)',
+            items: {
+              type: 'object',
+              properties: {
+                key: { type: 'string' },
+                enabled: { type: 'boolean' },
+                background: { type: ['string', 'null'], enum: ['plain', 'soft', 'strong', 'tint', null], description: 'Section background; only where options.sections[].style lists it' },
+                spacing: { type: ['string', 'null'], enum: ['none', 'compact', 'default', 'spacious', null], description: 'Section spacing; only where options.sections[].style lists it' },
+                title_align: { type: ['string', 'null'], enum: ['start', 'center', null], description: 'Section title alignment; only where options.sections[].style lists it' },
+              },
+              required: ['key'],
+            },
+          },
           section_spacing: { type: 'string', enum: ['compact', 'default', 'spacious'], description: 'Marketplace only' },
           categories: { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, enabled: { type: 'boolean' } }, required: ['id'] }, description: 'Modern only: curated category sections' },
+        },
+      },
+      regions: {
+        type: 'object',
+        description: "Menu and page layout by region: nav, footer, footer-bottom, listing-main, listing-details, listing-sidebar, listing-below (the template's subset is in options.regions). Send a region's FULL list of rows in the wanted order; regions not sent are untouched. Links only where options.regions.{region}.items is true",
+        additionalProperties: {
+          type: 'array',
+          maxItems: 80,
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['block', 'link'] },
+              key: { type: ['string', 'null'], description: 'Block key from options.regions.{region}.blocks; for a link, its custom-… key (omit to add a new link)' },
+              shown: { type: 'boolean', description: 'Blocks only: false hides it. Locked blocks cannot be hidden' },
+              locked: { type: 'boolean', description: 'Read-only; accepted so a row read from get_theme can be sent back unchanged' },
+              label: { type: ['string', 'null'], description: 'Link text (required for type link)' },
+              url: { type: ['string', 'null'], description: 'Links only: /path, http(s) URL, mailto:, tel: or #' },
+              new_tab: { type: 'boolean' },
+              children: {
+                type: 'array',
+                maxItems: 12,
+                description: 'Menu links only (region nav): dropdown links',
+                items: { type: 'object', properties: { label: { type: 'string' }, url: { type: 'string' }, new_tab: { type: 'boolean' } }, required: ['label', 'url'] },
+              },
+            },
+            required: ['type'],
+          },
         },
       },
       footer: {
