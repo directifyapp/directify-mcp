@@ -177,7 +177,7 @@ On multilingual directories, list/get tools take an optional `locale` (a languag
 
 | Tool | Description |
 |------|-------------|
-| `list_listings` | List all listings (paginated) |
+| `list_listings` | List all listings (paginated, 100 per page; `per_page` sets 1 to 500, `updated_since` returns only what changed) |
 | `get_listing` | Get full listing details with custom fields |
 | `create_listing` | Create a new listing with custom field values (and link organizers) |
 | `update_listing` | Update a listing (including its linked organizers) |
@@ -189,7 +189,22 @@ Listings can be linked to one or more organizers by passing an `organizers` arra
 
 Listing responses include a read-only `submitter` object (`id`, `name`, `email`): the account that submitted or claimed the listing. For listings added from the dashboard, an import or the API it is the directory owner (or the team member who added it). It is not the listing's `email` field, which is the listing's own contact email.
 
+To sync only what changed, pass `updated_since` (an ISO 8601 date and time, e.g. `2026-12-26T14:20:00Z`) to `list_listings`: only the listings whose `updated_at` is at or after that moment come back, still ordered by ID. The comparison is inclusive, so store the time your run started and pass it on the next run. `updated_at` moves when a listing's own fields or custom field values change, when a claim on it is approved, and when its categories, tags or organizers change through the API. It does not move when only the listing's SEO fields change (`seo_title`, `seo_description`, `og_image`, `schema`, `head_html`) or when only its translations change, so a sync that relies on `updated_since` will not see those two kinds of change. Deleted listings are not reported. A page of 500 listings is a large response (around 3 MB for listings with a few kilobytes of text and 14 custom fields).
+
 > **Note:** the listing URL acts as a unique key per directory. Creating a listing (single or bulk) with a URL that already exists in the directory **updates** that existing listing instead of creating a duplicate. Give each listing its own unique URL, or omit the URL to always create a new listing.
+
+### Listing Claims
+
+A claim is a visitor's request to take over a listing.
+
+| Tool | Description |
+|------|-------------|
+| `list_claims` | List claims, oldest first (filter by `status`: pending, approved or rejected, and by `project_id`: the claims on one listing; `per_page` 1 to 500) |
+| `get_claim` | Get one claim with the listing it is for |
+| `approve_claim` | Approve a pending claim: the claimant becomes the listing's owner and is emailed their login details (the approval email, unless that notification is turned off in the directory's settings) |
+| `reject_claim` | Reject a pending claim: the claimant receives the rejection email; the listing does not change |
+
+`approve_claim` and `reject_claim` do exactly what the Approve and Reject buttons in the dashboard do, including the `claim.approved` / `claim.rejected` webhook, and neither can be undone through the API. Only a pending claim can be decided. Repeating the decision a claim already has returns the claim unchanged and sends no second email, so a retried call is safe; the opposite decision on a decided claim returns a 409. Reading claims works for every role that can use the API; approving and rejecting need edit access (owner, manager or editor), and a viewer gets a 403.
 
 ### Articles
 

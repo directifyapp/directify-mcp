@@ -90,7 +90,7 @@ function withQuery(path, params) {
 }
 
 export const SERVER_INSTRUCTIONS = [
-  'Directify: manage directories and their listings, categories, tags, custom fields, organizers, custom pages, blog articles and theme (design).',
+  'Directify: manage directories and their listings, listing claims, categories, tags, custom fields, organizers, custom pages, blog articles and theme (design).',
   'Multi-language: a directory has a default language (the language records\' own fields are written in) and may have extra languages. Before reading or writing content of a multilingual directory, call list_languages to get its language codes.',
   'To read content in a language, pass `locale` to list/get tools. Responses of multilingual directories include a `translations` object per record ({"es": {"name": "…"}}); listings also include `source_locale` (null = the default language).',
   'To write translations, pass `translations` (keyed by language code) to create/update tools; never use the record\'s own language as a key. A listing written in a non-default language takes `source_locale`.',
@@ -522,18 +522,29 @@ export const deleteCustomField = {
 export const listListings = {
   name: 'list_listings',
   description:
-    'List all listings in a directory (paginated, 100 per page). For multilingual directories, call list_languages first and pass `locale` to read listings in one language; each listing also carries `translations` and `source_locale`. Each listing includes `submitter` ({id, name, email}): the account that submitted or claimed the listing (for listings added from the dashboard, an import or the API: the directory owner or the team member who added it). It is read-only, and it is not the listing\'s `email` field, which is the listing\'s own contact email.',
+    'List all listings in a directory (paginated, ordered by ID, 100 per page by default; `per_page` sets 1 to 500). A page of 500 is a large response (around 3 MB for listings with a few kilobytes of text and 14 custom fields), so raise `per_page` only when you need to. To read only what changed, pass `updated_since`: only the listings whose `updated_at` is at or after that moment come back, still ordered by ID, and it combines with `per_page` and `page`. The comparison is inclusive, so passing a listing\'s own `updated_at` returns that listing again. For a sync, store the time your run started and pass it as `updated_since` on the next run. A listing\'s `updated_at` moves when its own fields change, when one of its custom field values changes, when a claim on it is approved, and when its categories, tags or organizers change through the API; an update that changes nothing does not move it. It does not move when only the listing\'s SEO fields change (`seo_title`, `seo_description`, `og_image`, `schema`, `head_html`) or when only its translations change, so a sync that relies on `updated_since` will not see those two kinds of change. Deleted listings are not reported. For multilingual directories, call list_languages first and pass `locale` to read listings in one language; each listing also carries `translations` and `source_locale`. Each listing includes `submitter` ({id, name, email}): the account that submitted or claimed the listing (for listings added from the dashboard, an import or the API: the directory owner or the team member who added it). It is read-only, and it is not the listing\'s `email` field, which is the listing\'s own contact email.',
   inputSchema: {
     type: 'object',
     properties: {
       directory_id: { type: 'string', description: 'Directory ID' },
       page: { type: 'number', description: 'Page number (default: 1)' },
+      per_page: {
+        type: 'number',
+        description: 'Listings per page: a whole number from 1 to 500 (default: 100). Anything else returns a 422.',
+      },
+      updated_since: {
+        type: 'string',
+        description:
+          'Only listings whose `updated_at` is at or after this moment (inclusive). An ISO 8601 date and time, with or without a UTC offset, e.g. 2026-12-26T14:20:00Z. A value that is not a date returns a 422.',
+      },
       locale: LOCALE_PROPERTY,
     },
   },
-  handler: async ({ directory_id, page = 1, locale }) => {
+  handler: async ({ directory_id, page = 1, per_page, updated_since, locale }) => {
     const dir = resolveDirectory(directory_id);
-    const data = await api.get(withQuery(`/directories/${dir}/projects`, { page, locale }));
+    const data = await api.get(
+      withQuery(`/directories/${dir}/projects`, { page, per_page, updated_since, locale })
+    );
     return data;
   },
 };
@@ -796,6 +807,94 @@ export const bulkCreateListings = {
     const dir = resolveDirectory(directory_id);
     const data = await api.post(`/directories/${dir}/projects/bulk`, { listings });
     return data;
+  },
+};
+
+// ─── Listing Claims ───
+
+const CLAIM_STATUSES = ['pending', 'approved', 'rejected'];
+
+export const listClaims = {
+  name: 'list_claims',
+  description:
+    'List a directory\'s claims, oldest first (by ID), 100 per page by default. A claim is a visitor\'s request to take over a listing. Each claim has `status` (pending, approved or rejected), the claimant\'s `name` and `email`, `proof` (what the claimant wrote; a short system note instead when the claim came from an invitation email and the claimant wrote nothing, and when the owner assigned the listing directly), `via_invite` (true for claims that came from a claim invitation email), `admin_notes` (the owner\'s internal note, usually null) and `listing` ({id, name, slug, public_url, submitter}), where `submitter` is the account the listing belongs to at that moment. Pass status "pending" to see the claims waiting for a decision, or `project_id` to see the claims on one listing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      status: {
+        type: 'string',
+        enum: CLAIM_STATUSES,
+        description: 'Only claims with this status: pending, approved or rejected',
+      },
+      project_id: { type: 'string', description: 'Listing ID: only the claims on this listing' },
+      per_page: { type: 'number', description: 'Claims per page: a whole number from 1 to 500 (default: 100)' },
+      page: { type: 'number', description: 'Page number (default: 1)' },
+    },
+  },
+  handler: async ({ directory_id, status, project_id, per_page, page }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.get(
+      withQuery(`/directories/${dir}/claims`, { status, project_id, per_page, page })
+    );
+    return data;
+  },
+};
+
+export const getClaim = {
+  name: 'get_claim',
+  description:
+    'Get one claim by ID, with the listing it is for. A claim that is not in this directory returns a 404.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      claim_id: { type: 'string', description: 'Claim ID' },
+    },
+    required: ['claim_id'],
+  },
+  handler: async ({ directory_id, claim_id }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.get(`/directories/${dir}/claims/${claim_id}`);
+    return data.data || data;
+  },
+};
+
+export const approveClaim = {
+  name: 'approve_claim',
+  description:
+    'Approve a pending claim. This does exactly what the Approve button in the dashboard does: the listing is handed to the claimant, who becomes its owner (an account is created for them if they have none), the claimant is emailed their login details (the approval email, unless that notification is turned off in the directory\'s settings; with it off, a claimant who already had an account receives no email), and the `claim.approved` webhook is sent. It cannot be undone through the API, so confirm with the user before calling it. Only a pending claim can be decided. Approving a claim that is already approved returns it unchanged and sends no second email, so a retried call is safe; approving a rejected claim returns a 409. Needs edit access (owner, manager or editor); a viewer gets a 403.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      claim_id: { type: 'string', description: 'ID of the pending claim to approve' },
+    },
+    required: ['claim_id'],
+  },
+  handler: async ({ directory_id, claim_id }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.post(`/directories/${dir}/claims/${claim_id}/approve`);
+    return data.data || data;
+  },
+};
+
+export const rejectClaim = {
+  name: 'reject_claim',
+  description:
+    'Reject a pending claim. This does exactly what the Reject button in the dashboard does: the claimant receives the rejection email and the `claim.rejected` webhook is sent; the listing does not change. It cannot be undone through the API, so confirm with the user before calling it. Only a pending claim can be decided. Rejecting a claim that is already rejected returns it unchanged and sends no second email, so a retried call is safe; rejecting an approved claim returns a 409. Needs edit access (owner, manager or editor); a viewer gets a 403.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      claim_id: { type: 'string', description: 'ID of the pending claim to reject' },
+    },
+    required: ['claim_id'],
+  },
+  handler: async ({ directory_id, claim_id }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.post(`/directories/${dir}/claims/${claim_id}/reject`);
+    return data.data || data;
   },
 };
 
@@ -1484,6 +1583,10 @@ export const allTools = [
   deleteListing,
   checkListingExists,
   bulkCreateListings,
+  listClaims,
+  getClaim,
+  approveClaim,
+  rejectClaim,
   listArticles,
   getArticle,
   createArticle,

@@ -9,7 +9,7 @@ import {
 import { allTools, SERVER_INSTRUCTIONS } from './tools.js';
 
 const server = new Server(
-  { name: 'directify', version: '1.9.0' },
+  { name: 'directify', version: '1.10.0' },
   { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS }
 );
 
