@@ -187,6 +187,8 @@ On multilingual directories, list/get tools take an optional `locale` (a languag
 
 Listings can be linked to one or more organizers by passing an `organizers` array of organizer IDs to `create_listing` / `update_listing` (use `list_organizers` to find the IDs). On update, the array replaces the current set.
 
+Listing responses include a read-only `submitter` object (`id`, `name`, `email`): the account that submitted or claimed the listing. For listings added from the dashboard, an import or the API it is the directory owner (or the team member who added it). It is not the listing's `email` field, which is the listing's own contact email.
+
 > **Note:** the listing URL acts as a unique key per directory. Creating a listing (single or bulk) with a URL that already exists in the directory **updates** that existing listing instead of creating a duplicate. Give each listing its own unique URL, or omit the URL to always create a new listing.
 
 ### Articles
@@ -199,6 +201,8 @@ Listings can be linked to one or more organizers by passing an `organizers` arra
 | `update_article` | Update an article |
 | `delete_article` | Delete an article |
 | `toggle_article` | Toggle active/inactive status |
+
+Articles can have an author: pass `author` (a name, matched without regard to letter case; if no author has that name, one is created) or `author_id` to `create_article` / `update_article`. When both are passed, `author_id` wins. On update, `author_id: null` (or an empty `author`) removes the author, and omitting both leaves it unchanged. Article responses include an `author` object (`id`, `name`, `bio`, `url`, `avatar_url`), or `null`; there is no tool that lists authors, so take IDs from article responses.
 
 ### Custom Pages
 

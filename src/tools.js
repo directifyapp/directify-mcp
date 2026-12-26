@@ -522,7 +522,7 @@ export const deleteCustomField = {
 export const listListings = {
   name: 'list_listings',
   description:
-    'List all listings in a directory (paginated, 100 per page). For multilingual directories, call list_languages first and pass `locale` to read listings in one language; each listing also carries `translations` and `source_locale`.',
+    'List all listings in a directory (paginated, 100 per page). For multilingual directories, call list_languages first and pass `locale` to read listings in one language; each listing also carries `translations` and `source_locale`. Each listing includes `submitter` ({id, name, email}): the account that submitted or claimed the listing (for listings added from the dashboard, an import or the API: the directory owner or the team member who added it). It is read-only, and it is not the listing\'s `email` field, which is the listing\'s own contact email.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -540,7 +540,8 @@ export const listListings = {
 
 export const getListing = {
   name: 'get_listing',
-  description: 'Get full details of a specific listing, including custom field values.',
+  description:
+    "Get full details of a specific listing, including custom field values and `submitter` ({id, name, email}): the account that submitted or claimed the listing (read-only; the listing's `email` field is its own contact email, not the submitter's).",
   inputSchema: {
     type: 'object',
     properties: {
@@ -857,6 +858,16 @@ export const createArticle = {
         items: { type: 'string' },
         description: 'Category names (strings, not IDs)',
       },
+      author: {
+        type: 'string',
+        description:
+          "Author name (max 255 characters). Matched against the directory's authors without regard to letter case; if no author has that name, one is created. Ignored when `author_id` is also passed.",
+      },
+      author_id: {
+        type: ['number', 'null'],
+        description:
+          "ID of one of this directory's authors. There is no tool that lists authors: take the ID from the `author` object of an article response. An ID from another directory returns a 422 on author_id. Wins over `author` when both are passed; null means no author.",
+      },
       ...ARTICLE_SEO_PROPERTIES,
       translations: translationsProperty(ARTICLE_TRANSLATABLE),
     },
@@ -890,6 +901,16 @@ export const updateArticle = {
         type: 'array',
         items: { type: 'string' },
         description: 'Category names',
+      },
+      author: {
+        type: 'string',
+        description:
+          "Author name (max 255 characters). Matched against the directory's authors without regard to letter case; if no author has that name, one is created. Ignored when `author_id` is also passed. Pass an empty string to remove the author; omit both `author` and `author_id` to leave the author unchanged.",
+      },
+      author_id: {
+        type: ['number', 'null'],
+        description:
+          "ID of one of this directory's authors. There is no tool that lists authors: take the ID from the `author` object of an article response. An ID from another directory returns a 422 on author_id. Wins over `author` when both are passed. Pass null to remove the author; omit both `author` and `author_id` to leave the author unchanged.",
       },
       ...ARTICLE_SEO_PROPERTIES,
       translations: translationsProperty(ARTICLE_TRANSLATABLE),
