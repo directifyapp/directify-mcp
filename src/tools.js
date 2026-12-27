@@ -1064,17 +1064,26 @@ export const toggleArticle = {
 
 export const listPages = {
   name: 'list_pages',
-  description: 'List all custom pages in a directory. Custom pages are for static content like About, Terms, comparison pages, etc.',
+  description:
+    'List the custom pages of a directory (paginated, ordered by menu order then ID, 100 per call by default; `per_page` sets 1 to 500). Custom pages are for static content like About, Terms, comparison pages, etc. One call returns one part of the list, not always all of it: read `meta.total` (how many custom pages the directory has) and `meta.last_page` (how many calls it takes), and while `meta.current_page` is lower than `meta.last_page`, call again with the next `page`. Every custom page comes with its full `markdown`, so a high `per_page` is a large response: raise it only when you need to.',
   inputSchema: {
     type: 'object',
     properties: {
       directory_id: { type: 'string', description: 'Directory ID' },
+      page: {
+        type: 'number',
+        description: 'Page number of the list (default: 1). The last one is `meta.last_page` in the response.',
+      },
+      per_page: {
+        type: 'number',
+        description: 'Custom pages per call: a whole number from 1 to 500 (default: 100). Anything else returns a 422.',
+      },
       locale: LOCALE_PROPERTY,
     },
   },
-  handler: async ({ directory_id, locale }) => {
+  handler: async ({ directory_id, page = 1, per_page, locale }) => {
     const dir = resolveDirectory(directory_id);
-    const data = await api.get(withQuery(`/directories/${dir}/pages`, { locale }));
+    const data = await api.get(withQuery(`/directories/${dir}/pages`, { page, per_page, locale }));
     return data;
   },
 };

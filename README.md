@@ -223,12 +223,14 @@ Articles can have an author: pass `author` (a name, matched without regard to le
 
 | Tool | Description |
 |------|-------------|
-| `list_pages` | List all custom pages |
+| `list_pages` | List custom pages (paginated, 100 per page; `per_page` sets 1 to 500) |
 | `get_page` | Get page details |
 | `create_page` | Create a custom page (markdown content, placement, SEO) |
 | `update_page` | Update a page |
 | `delete_page` | Delete a page |
 | `toggle_page` | Toggle published/unpublished status |
+
+`list_pages` returns the custom pages in menu order, then by ID, 100 per call. A directory with more than that needs more than one call: the response's `meta.total` is how many custom pages there are and `meta.last_page` is how many calls it takes, so pass `page` (2, 3, …) until you reach `meta.last_page`, or raise `per_page` (a whole number from 1 to 500). Every custom page comes with its full `markdown`, so a high `per_page` is a large response.
 
 ### Organizers
 
