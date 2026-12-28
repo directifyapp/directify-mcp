@@ -90,11 +90,12 @@ function withQuery(path, params) {
 }
 
 export const SERVER_INSTRUCTIONS = [
-  'Directify: manage directories and their listings, listing claims, categories, tags, custom fields, organizers, custom pages, blog articles and theme (design).',
+  'Directify: manage directories and their listings, listing claims, categories, tags, custom fields, organizers, custom pages, blog articles, theme (design) and custom CSS.',
   'Multi-language: a directory has a default language (the language records\' own fields are written in) and may have extra languages. Before reading or writing content of a multilingual directory, call list_languages to get its language codes.',
   'To read content in a language, pass `locale` to list/get tools. Responses of multilingual directories include a `translations` object per record ({"es": {"name": "…"}}); listings also include `source_locale` (null = the default language).',
   'To write translations, pass `translations` (keyed by language code) to create/update tools; never use the record\'s own language as a key. A listing written in a non-default language takes `source_locale`.',
   'Design: get_theme reads everything the Theme Editor controls plus the valid options for the directory\'s template; update_theme changes any part of it, including the menu and page layout, and is live at once; preview_theme screenshots a page so you can check the result. Always call get_theme before update_theme.',
+  'Custom CSS: for layout or styling rules the theme has no setting for (selectors, media queries, ::before), call list_custom_css, then update_custom_css on an existing entry or create_custom_css when there is none; changes are live at once.',
 ].join('\n\n');
 
 // ─── Directories ───
@@ -1508,7 +1509,7 @@ export const updateTheme = {
           labels: { type: 'object', additionalProperties: { type: ['string', 'null'] }, description: 'Keys from options.submitter_labels' },
         },
       },
-      custom_css_vars: { type: 'object', additionalProperties: { type: ['string', 'null'] }, description: 'DaisyUI vars from options.custom_css_vars, e.g. {"--radius-box": "1.5rem"}; null removes' },
+      custom_css_vars: { type: 'object', additionalProperties: { type: ['string', 'null'] }, description: 'DaisyUI vars from options.custom_css_vars, e.g. {"--radius-box": "1.5rem"}; null removes. Values must be plain CSS values (no braces, semicolons or url()). CSS rules (selectors, media queries) belong in create_custom_css / update_custom_css' },
       translations: {
         type: 'object',
         description: 'Per extra language code (see list_languages): hero title/subtitle, homepage content and labels in that language',
@@ -1567,6 +1568,110 @@ export const previewTheme = {
   },
 };
 
+// ─── Custom CSS (Settings → Custom Codes, CSS only) ───
+
+const CUSTOM_CSS_PLACEMENTS = ['all', 'home', 'listings', 'blog', 'articles', 'custom_pages', 'categories', 'submit'];
+
+const CUSTOM_CSS_PLACEMENT_HELP =
+  'all (every page), home, listings (listing pages), blog (the blog index), articles (single article pages), custom_pages, categories (category pages) or submit (the submit listing page)';
+
+export const listCustomCss = {
+  name: 'list_custom_css',
+  description:
+    "List a directory's custom CSS entries (Settings → Custom Codes in the dashboard), oldest first, all in one response. Each entry has a name, a placement (the pages it applies to) and its full `css` (null when the entry has none). `other_sections` names the parts of an entry that hold JavaScript or HTML added in the dashboard; their content is never returned and can't be changed here. Call this before create_custom_css or update_custom_css to see what is already there. Custom CSS needs a plan with API access and custom code (Professional and up) and the directory's owner or a manager; otherwise a 403.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+    },
+  },
+  handler: async ({ directory_id }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.get(`/directories/${dir}/custom-codes`);
+    return data.data || data;
+  },
+};
+
+export const getCustomCss = {
+  name: 'get_custom_css',
+  description:
+    "Get one custom CSS entry by ID, with its full CSS. Read it right before update_custom_css, because an update replaces the entry's whole CSS.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      custom_css_id: { type: 'string', description: 'Custom CSS entry ID (see list_custom_css)' },
+    },
+    required: ['custom_css_id'],
+  },
+  handler: async ({ directory_id, custom_css_id }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.get(`/directories/${dir}/custom-codes/${custom_css_id}`);
+    return data.data || data;
+  },
+};
+
+export const createCustomCss = {
+  name: 'create_custom_css',
+  description:
+    'Add a custom CSS entry to a directory. Use this for layout or styling rules the theme has no setting for: selectors, media queries, ::before and so on (for colors, fonts and other theme settings use update_theme). Call list_custom_css first and prefer adding your rules to an existing entry with update_custom_css over creating a second one. CSS only: no <style> tags, JavaScript or HTML. The change is live at once; use preview_theme to look at the result.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      name: { type: 'string', maxLength: 255, description: 'Name shown in Settings → Custom Codes, e.g. "Listing card layout"' },
+      css: { type: 'string', maxLength: 100000, description: 'Plain CSS without <style> tags (max 100000 characters)' },
+      placement: { type: 'string', enum: CUSTOM_CSS_PLACEMENTS, description: `Pages the CSS applies to (default: all): ${CUSTOM_CSS_PLACEMENT_HELP}` },
+    },
+    required: ['name', 'css'],
+  },
+  handler: async ({ directory_id, ...body }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.post(`/directories/${dir}/custom-codes`, body);
+    return data.data || data;
+  },
+};
+
+export const updateCustomCss = {
+  name: 'update_custom_css',
+  description:
+    "Update a custom CSS entry: its name, CSS or placement; fields you leave out keep their value. Use this for layout or styling rules the theme has no setting for (selectors, media queries, ::before). `css` REPLACES the entry's whole CSS: read the entry with get_custom_css first and send its existing rules together with your changes, or the rules you leave out are lost. An entry with `other_sections` (JavaScript or HTML added in the dashboard) can have its name and CSS changed, but not its placement (422): that is done in the dashboard under Settings → Custom Codes. The change is live at once; use preview_theme to look at the result.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      custom_css_id: { type: 'string', description: 'Custom CSS entry ID to update' },
+      name: { type: 'string', maxLength: 255, description: 'Name shown in Settings → Custom Codes' },
+      css: { type: 'string', maxLength: 100000, description: "The entry's complete new CSS, plain CSS without <style> tags (max 100000 characters). Replaces all of its current CSS." },
+      placement: { type: 'string', enum: CUSTOM_CSS_PLACEMENTS, description: `Pages the CSS applies to: ${CUSTOM_CSS_PLACEMENT_HELP}. Can't be changed on an entry with other_sections` },
+    },
+    required: ['custom_css_id'],
+  },
+  handler: async ({ directory_id, custom_css_id, ...body }) => {
+    const dir = resolveDirectory(directory_id);
+    const data = await api.put(`/directories/${dir}/custom-codes/${custom_css_id}`, body);
+    return data.data || data;
+  },
+};
+
+export const deleteCustomCss = {
+  name: 'delete_custom_css',
+  description:
+    "Delete a custom CSS entry. Its rules stop applying at once and can't be restored. An entry with `other_sections` (JavaScript or HTML added in the dashboard) can't be deleted here (422): that is done in the dashboard under Settings → Custom Codes.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      directory_id: { type: 'string', description: 'Directory ID' },
+      custom_css_id: { type: 'string', description: 'Custom CSS entry ID to delete' },
+    },
+    required: ['custom_css_id'],
+  },
+  handler: async ({ directory_id, custom_css_id }) => {
+    const dir = resolveDirectory(directory_id);
+    return api.delete(`/directories/${dir}/custom-codes/${custom_css_id}`);
+  },
+};
+
 export const allTools = [
   listDirectories,
   listLanguages,
@@ -1616,4 +1721,9 @@ export const allTools = [
   getTheme,
   updateTheme,
   previewTheme,
+  listCustomCss,
+  getCustomCss,
+  createCustomCss,
+  updateCustomCss,
+  deleteCustomCss,
 ];

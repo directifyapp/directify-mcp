@@ -256,6 +256,24 @@ Everything the Theme Editor controls, as one document. Ask for a colour, font, t
 | `update_theme` | Partial update: template, base theme, palette or brand colors, fonts, dark mode, hero (text, background media, colors), buttons, homepage sections, footer, brand images from URLs, per-template settings, labels, submitter panel, custom CSS vars, translations |
 | `preview_theme` | Screenshot a page (home, category, listing, blog…) at phone, tablet or desktop width |
 
+`custom_css_vars` in `update_theme` takes plain CSS values only (no braces, semicolons or `url()`). For CSS rules, use the custom CSS tools below.
+
+### Custom CSS
+
+CSS rules for what the theme has no setting for: selectors, media queries, `::before` and so on. These are the entries under **Settings > Custom Codes** in the dashboard.
+
+| Tool | Description |
+|------|-------------|
+| `list_custom_css` | List all custom CSS entries, oldest first |
+| `get_custom_css` | Get one entry with its full CSS |
+| `create_custom_css` | Add an entry (`name`, `css`, optional `placement`; default `all`) |
+| `update_custom_css` | Change an entry's name, CSS or placement. `css` replaces the entry's whole CSS, so read it first |
+| `delete_custom_css` | Delete an entry |
+
+`placement` is the pages the CSS applies to: `all`, `home`, `listings`, `blog`, `articles`, `custom_pages`, `categories` or `submit`. `css` is plain CSS without `<style>` tags, up to 100,000 characters. Changes are live at once.
+
+These tools read and write CSS only, never JavaScript or HTML. An entry's `other_sections` names the parts that hold JavaScript or HTML added in the dashboard. Such an entry can have its name and CSS changed, but changing its placement or deleting it returns a 422: do that in the dashboard. Custom CSS works for the directory's owner and managers, on a plan with both API access and custom code (Professional and up); otherwise the tools return a 403.
+
 ## Example Conversations
 
 ### Create a listing
